@@ -1,0 +1,12 @@
+@import url("/static/style.css");
+html, body { margin: 0; width: 1200px; height: 630px; overflow: hidden; background: var(--paper); }
+.pv { position: relative; width: 1200px; height: 630px; display: flex; align-items: center; justify-content: center; gap: 70px; }
+.pv .crest { width: 330px; }
+.pv .words { display: flex; flex-direction: column; align-items: center; text-align: center; color: var(--ink); }
+.pv .invited { font-size: 21px; letter-spacing: .2em; font-style: italic; }
+.pv .script { font-family: var(--script); color: var(--ink-strong); font-size: 82px; line-height: 1.05; }
+.pv .amp { font-family: var(--script); font-size: 48px; margin: 4px 0 2px; display: flex; align-items: center; gap: 22px; }
+.pv .amp::before, .pv .amp::after { content: ""; width: 96px; border-top: 1.5px solid var(--ink); }
+.pv .date { font-size: 24px; letter-spacing: .16em; text-transform: uppercase; margin-top: 30px; }
+.pv .line { font-size: 21px; margin-top: 8px; }
+.pv .invited { margin-bottom: 26px; }
