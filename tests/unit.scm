@@ -7,6 +7,7 @@
              (rnrs bytevectors)
              (ice-9 regex)
              (gcrypt base64)
+             (sqlite3)
              (wedding auth)
              (wedding config)
              (wedding form)
@@ -77,6 +78,52 @@
                                  '("reception" . "yes") '("party" . "99")))))
   (test-equal "party too large" '("party") (map car errors)))
 
+(let-values (((reply errors)
+              (form->reply (form '("name" . "Jo") '("wedding" . "yes")
+                                 '("reception" . "yes") '("party" . "2"))
+                           #:ceremony-only? #t)))
+  (test-assert "ceremony only: a reception answer is ignored"
+    (and (reply-wedding? reply) (reply-ceremony-only? reply)
+         (not (reply-reception? reply)))))
+
+(let-values (((reply errors) (form->reply (form) #:ceremony-only? #t)))
+  (test-equal "ceremony only: the reception isn't asked about"
+    '("name" "wedding") (map car errors)))
+
+;;; Pages
+
+(define* (mentions-reception? document)
+  (string-contains-ci (html->string document) "reception"))
+
+(test-assert "the full invitation has the reception"
+  (mentions-reception? (invitation-page #:static "x" #:base-url "https://h"
+                                        #:token "t")))
+
+(for-each
+ (lambda (name document)
+   (test-assert (string-append "ceremony only: no reception on the " name)
+     (not (mentions-reception? document)))
+   (test-assert (string-append "ceremony only: no way to / from the " name)
+     (not (string-match "(href|action)=\"/(#|rsvp|\")" (html->string document)))))
+ '("invitation" "form with errors" "thank-you page" "regrets page" "error page")
+ (list (invitation-page #:static "x" #:base-url "https://h" #:token "t"
+                        #:ceremony-only? #t)
+       (let-values (((reply errors) (form->reply (form) #:ceremony-only? #t)))
+         (invitation-page #:static "x" #:base-url "https://h" #:token "t"
+                          #:errors errors #:ceremony-only? #t))
+       (thank-you-page #:static "x" #:base-url "https://h" #:coming? #t
+                       #:ceremony-only? #t)
+       (thank-you-page #:static "x" #:base-url "https://h" #:coming? #f
+                       #:ceremony-only? #t)
+       (message-page #:static "x" #:base-url "https://h" #:title "T" #:text "t"
+                     #:ceremony-only? #t)))
+
+(test-assert "ceremony only: a shared link previews as /ceremony"
+  (string-contains (html->string
+                    (invitation-page #:static "x" #:base-url "https://h"
+                                     #:token "t" #:ceremony-only? #t))
+                   "content=\"https://h/ceremony\""))
+
 ;;; Store
 
 (define db-file (string-append (or (getenv "TMPDIR") "/tmp")
@@ -84,7 +131,7 @@
 (define db (open-store db-file))
 
 (define (reply* name wedding reception party)
-  (make-reply name wedding reception party "" "" ""))
+  (make-reply name wedding reception party "" "" "" #f))
 
 (test-equal "new reply" 'new
   (save-reply! db "t1" (reply* "Jane" #t #t 2) #:now 100))
@@ -111,7 +158,23 @@
   '((wedding . 2) (reception . 0) (replies . 1) (declined . 0))
   (totals (all-entries db)))
 (test-equal "count since" 1 (entry-count-since db 250))
+(save-reply! db "t3" (make-reply "Cy" #t #f 2 "" "" "" #t) #:now 400)
+(let ((entry (first (all-entries db))))
+  (test-assert "ceremony only is stored"
+    (reply-ceremony-only? (entry-reply entry)))
+  (test-assert "and shown as not invited, not as declined"
+    (string-contains (describe-entry entry) "Reception: not invited")))
 (close-store db)
+(let ((old (sqlite-open db-file)))
+  (sqlite-exec old "ALTER TABLE reply DROP COLUMN ceremony_only")
+  (sqlite-close old))
+(let ((db (open-store db-file)))
+  (test-equal "an older database is upgraded with its replies kept"
+    '(("Cy" . #f) ("Spam" . #f) ("Jane" . #f))
+    (map (lambda (e) (cons (reply-name (entry-reply e))
+                           (reply-ceremony-only? (entry-reply e))))
+         (all-entries db)))
+  (close-store db))
 (for-each (lambda (suffix) (false-if-exception (delete-file (string-append db-file suffix))))
           '("" "-wal" "-shm"))
 
@@ -138,7 +201,7 @@
 
 (let ((csv (guests-csv
             (list ((@@ (wedding store) row->entry)
-                   (vector 1 1 0 0 "=HYPERLINK(\"x\")" 1 0 2 "" "+1 555" "say \"hi\"" 0))))))
+                   (vector 1 1 0 0 "=HYPERLINK(\"x\")" 1 0 2 "" "+1 555" "say \"hi\"" 0 0))))))
   (test-assert "formula cells are neutralized"
     (string-contains csv "\"'=HYPERLINK(\"\"x\"\")\""))
   (test-assert "quotes doubled" (string-contains csv "\"say \"\"hi\"\"\"")))

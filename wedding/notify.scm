@@ -25,6 +25,7 @@
   #:use-module (wedding store)
   #:export (totals
             describe-entry
+            reception-answer
             notification-text
             compose-message
             send-message
@@ -37,6 +38,11 @@
 ;;; Text.
 
 (define (yes/no b) (if b "yes" "no"))
+
+(define (reception-answer reply)
+  (if (reply-ceremony-only? reply)
+      "not invited"
+      (yes/no (reply-reception? reply))))
 
 ;; ENTRIES -> alist: wedding, reception (people), replies, declined.
 (define (totals entries)
@@ -66,7 +72,7 @@
     (string-append
      (reply-name r) "\n"
      (format #f "  Wedding: ~a   Reception: ~a~a~%"
-             (yes/no (reply-wedding? r)) (yes/no (reply-reception? r))
+             (yes/no (reply-wedding? r)) (reception-answer r)
              (if (> (reply-party r) 0)
                  (format #f "   Party of ~a" (reply-party r))
                  ""))
@@ -90,7 +96,7 @@
      (string-join (map describe-entry pending) "\n")
      "\n"
      (format #f "Totals so far: ~a at the wedding, ~a at the reception~%\
-(~a ~a, ~a declining both).~%~%"
+(~a ~a, ~a not coming).~%~%"
              (assq-ref t 'wedding) (assq-ref t 'reception)
              (assq-ref t 'replies)
              (if (= 1 (assq-ref t 'replies)) "reply" "replies")

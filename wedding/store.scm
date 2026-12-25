@@ -45,7 +45,8 @@ CREATE TABLE IF NOT EXISTS reply (
   others    TEXT    NOT NULL,
   contact   TEXT    NOT NULL,
   note      TEXT    NOT NULL,
-  removed   INTEGER NOT NULL DEFAULT 0 -- hidden from totals by the couple
+  removed   INTEGER NOT NULL DEFAULT 0, -- hidden from totals by the couple
+  ceremony_only INTEGER NOT NULL DEFAULT 0 -- 1 = not asked to the reception
 );
 CREATE TABLE IF NOT EXISTS delivery (
   reply     INTEGER NOT NULL REFERENCES reply(id),
@@ -63,7 +64,15 @@ CREATE TABLE IF NOT EXISTS delivery (
                 "PRAGMA journal_mode = WAL"
                 "PRAGMA foreign_keys = ON"))
     (sqlite-exec db %schema)
+    (add-ceremony-only-column! db)
     db))
+
+;; For a database made before there was a ceremony-only invitation.
+(define (add-ceremony-only-column! db)
+  (unless (member '#("ceremony_only")
+                  (query db "SELECT name FROM pragma_table_info('reply')"))
+    (query db "ALTER TABLE reply
+               ADD COLUMN ceremony_only INTEGER NOT NULL DEFAULT 0")))
 
 (define (close-store db)
   (sqlite-close db))
@@ -103,20 +112,22 @@ CREATE TABLE IF NOT EXISTS delivery (
         (reply-party reply)
         (reply-others reply)
         (reply-contact reply)
-        (reply-note reply)))
+        (reply-note reply)
+        (bool->int (reply-ceremony-only? reply))))
 
 ;; Save REPLY under TOKEN.  Returns 'new, 'changed or 'unchanged.
 (define* (save-reply! db token reply #:key (now (current-time)))
   (with-transaction db
     (lambda ()
       (match (query db "SELECT name, wedding, reception, party, others,
-                               contact, note
+                               contact, note, ceremony_only
                         FROM reply WHERE token = ?" token)
         (()
          (apply query db
                 "INSERT INTO reply (token, created, updated, name, wedding,
-                                    reception, party, others, contact, note)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                                    reception, party, others, contact, note,
+                                    ceremony_only)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
                 token now now (reply-values reply))
          'new)
         ((#(old ...))
@@ -126,6 +137,7 @@ CREATE TABLE IF NOT EXISTS delivery (
                (apply query db
                       "UPDATE reply SET name = ?, wedding = ?, reception = ?,
                               party = ?, others = ?, contact = ?, note = ?,
+                              ceremony_only = ?,
                               version = version + 1, updated = ?, removed = 0
                        WHERE token = ?"
                       (append (reply-values reply) (list now token)))
@@ -143,15 +155,15 @@ CREATE TABLE IF NOT EXISTS delivery (
 
 (define %entry-columns
   "r.id, r.version, r.created, r.updated, r.name, r.wedding, r.reception,
-   r.party, r.others, r.contact, r.note, r.removed")
+   r.party, r.others, r.contact, r.note, r.ceremony_only, r.removed")
 
 (define (row->entry row)
   (match row
     (#(id version created updated name wedding reception party others
-       contact note removed)
+       contact note ceremony-only removed)
      (make-entry id version created updated
                  (make-reply name (= wedding 1) (= reception 1) party
-                             others contact note)
+                             others contact note (= ceremony-only 1))
                  (= removed 1)))))
 
 ;; Newest first.

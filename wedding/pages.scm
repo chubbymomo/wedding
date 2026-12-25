@@ -2,6 +2,10 @@
 ;;;
 ;;; Wording is copied from the printed invitation, in sentence case (the
 ;;; card itself is set all in lowercase).
+;;;
+;;; There are two invitations: the full one at / and, for guests asked to
+;;; the wedding but not the reception, one under /ceremony.  Pages made
+;;; with CEREMONY-ONLY? never mention the reception or link to /.
 
 (define-module (wedding pages)
   #:use-module (ice-9 format)
@@ -26,7 +30,16 @@ Saturday, February 27th, 2027, at 3 o'clock in the afternoon.")
 (define %phone "(727) 503-6431")
 (define %phone-link "tel:+17275036431")
 
-(define* (layout #:key title body (class "") static base-url (preview? #f))
+;; Address of PATH, such as "/rsvp", for one of the two invitations.
+(define (invitation-path ceremony-only? path)
+  (cond ((not ceremony-only?) path)
+        ((string=? path "/") "/ceremony")
+        ((string-prefix? "/#" path)
+         (string-append "/ceremony" (substring path 1)))
+        (else (string-append "/ceremony" path))))
+
+(define* (layout #:key title body (class "") static base-url (preview? #f)
+                 (path "/"))
   (define (asset file) (string-append "/static/" file "?v=" static))
   `(html (@ (lang "en"))
      (head
@@ -40,7 +53,7 @@ Saturday, February 27th, 2027, at 3 o'clock in the afternoon.")
             `((meta (@ (property "og:type") (content "website")))
               (meta (@ (property "og:title") (content ,%title)))
               (meta (@ (property "og:description") (content ,%description)))
-              (meta (@ (property "og:url") (content ,(string-append base-url "/"))))
+              (meta (@ (property "og:url") (content ,(string-append base-url path))))
               (meta (@ (property "og:image")
                        (content ,(string-append base-url "/static/preview.png"))))
               (meta (@ (property "og:image:width") (content "1200")))
@@ -64,7 +77,7 @@ Saturday, February 27th, 2027, at 3 o'clock in the afternoon.")
        (span (@ (class "initial-e")) "E")
        (span (@ (class "initial-s")) "S"))))
 
-(define (front-card static)
+(define (front-card static ceremony-only?)
   `(article (@ (class "card front") (aria-label "Wedding invitation"))
      (img (@ (class "frame") (src ,(string-append "/static/border.svg?v=" static))
              (alt "") (width "566") (height "812")))
@@ -83,7 +96,8 @@ Saturday, February 27th, 2027, at 3 o'clock in the afternoon.")
          (a (@ (href ,%map-url) (rel "noopener") (target "_blank"))
            "13555 Hillcrest Rd, Dallas, TX 75240"
            (span (@ (class "visually-hidden")) " (map)")))
-       (p (@ (class "follow")) "Reception to follow"))))
+       ,(and (not ceremony-only?)
+             '(p (@ (class "follow")) "Reception to follow")))))
 
 ;;; The form.
 
@@ -146,12 +160,14 @@ Saturday, February 27th, 2027, at 3 o'clock in the afternoon.")
                   (aria-describedby ,(and hint (string-append name "-hint"))))
                ,(form-ref form name))))
 
-(define (party-field errors form)
+(define (party-field errors form ceremony-only?)
   (let ((value (form-ref form "party")))
     `(div (@ (class "field"))
        (label (@ (for "party")) "How many will attend, including you")
        (p (@ (class "hint") (id "party-hint"))
-          "If you are declining both, leave this as it is")
+          ,(if ceremony-only?
+               "If you are declining, leave this as it is"
+               "If you are declining both, leave this as it is"))
        ,(field-error errors "party")
        (select (@ (id "party") (name "party")
                   (aria-invalid ,(invalid errors "party"))
@@ -165,8 +181,9 @@ Saturday, February 27th, 2027, at 3 o'clock in the afternoon.")
                              ,n)))
                 (iota %max-party 1))))))
 
-(define (rsvp-form token form errors notice)
-  `(form (@ (class "rsvp") (method "post") (action "/rsvp#reply")
+(define (rsvp-form token form errors notice ceremony-only?)
+  `(form (@ (class "rsvp") (method "post")
+            (action ,(invitation-path ceremony-only? "/rsvp#reply"))
             (novalidate #t))
      ,(and notice `(p (@ (class "notice") (role "alert")) ,notice))
      ,(and (pair? errors)
@@ -180,8 +197,9 @@ Saturday, February 27th, 2027, at 3 o'clock in the afternoon.")
      ,(text-field errors form "name" "Your name"
                   #:required? #t #:autocomplete "name" #:maxlength 120)
      ,(choice errors form "wedding" "The wedding")
-     ,(choice errors form "reception" "The reception")
-     ,(party-field errors form)
+     ,(and (not ceremony-only?)
+           (choice errors form "reception" "The reception"))
+     ,(party-field errors form ceremony-only?)
      ,(text-area errors form "others" "Names of the others in your party")
      ,(text-field errors form "contact" "Email or phone"
                   #:hint "In case we need to reach you" #:autocomplete "email")
@@ -194,29 +212,32 @@ Saturday, February 27th, 2027, at 3 o'clock in the afternoon.")
      (button (@ (type "submit")) "Send reply")))
 
 (define* (invitation-page #:key static base-url token (form '()) (errors '())
-                          notice)
+                          notice ceremony-only?)
   (layout
    #:title %title
    #:static static
    #:base-url base-url
    #:preview? #t
+   #:path (invitation-path ceremony-only? "/")
    #:body
    `(main
-     ,(front-card static)
+     ,(front-card static ceremony-only?)
      (section (@ (class "card reply") (id "reply") (aria-labelledby "reply-heading"))
       (div (@ (class "sheet"))
        ,(crest static)
        (h2 (@ (id "reply-heading") (class "visually-hidden")) "Reply")
        (p (@ (class "kindly"))
-          "Kindly RSVP for both the wedding and the reception. "
-          "If you will not be attending the reception, please indicate this "
-          "in your response. (The reception will be at a separate venue.)")
+          ,(if ceremony-only?
+               "Kindly RSVP for the wedding."
+               "Kindly RSVP for both the wedding and the reception. \
+If you will not be attending the reception, please indicate this \
+in your response. (The reception will be at a separate venue.)"))
        (p (@ (class "phone"))
           "RSVP: " (a (@ (href ,%phone-link)) ,%phone))
        (p (@ (class "divider")) (span "Or reply here"))
-       ,(rsvp-form token form errors notice))))))
+       ,(rsvp-form token form errors notice ceremony-only?))))))
 
-(define* (thank-you-page #:key static base-url coming?)
+(define* (thank-you-page #:key static base-url coming? ceremony-only?)
   (layout
    #:title (string-append "Thank you — " %title)
    #:static static
@@ -228,14 +249,19 @@ Saturday, February 27th, 2027, at 3 o'clock in the afternoon.")
        ,(crest static)
        (h1 (@ (class "script")) "Thank you")
        (p (@ (class "kindly"))
-          ,(if coming?
-               "Your reply has been received. We look forward to celebrating with you."
-               "Your reply has been received. You will be missed."))
+          ,(cond ((not coming?)
+                  "Your reply has been received. You will be missed.")
+                 (ceremony-only?
+                  "Your reply has been received. We look forward to seeing you at the church.")
+                 (else
+                  "Your reply has been received. We look forward to celebrating with you.")))
        (p (@ (class "kindly"))
           "If your plans change, call " (a (@ (href ,%phone-link)) ,%phone)
-          " or " (a (@ (href "/#reply")) "reply again") "."))))))
+          " or " (a (@ (href ,(invitation-path ceremony-only? "/#reply")))
+                  "reply again") "."))))))
 
-(define* (message-page #:key static base-url title text (status-line #f))
+(define* (message-page #:key static base-url title text (status-line #f)
+                       ceremony-only?)
   (layout
    #:title title
    #:static static
@@ -248,7 +274,8 @@ Saturday, February 27th, 2027, at 3 o'clock in the afternoon.")
        (h1 (@ (class "script")) ,title)
        (p (@ (class "kindly")) ,text)
        (p (@ (class "kindly"))
-          (a (@ (href "/")) "Back to the invitation")))))))
+          (a (@ (href ,(invitation-path ceremony-only? "/")))
+             "Back to the invitation")))))))
 
 ;;; The couple's guest list.
 
@@ -281,7 +308,7 @@ Saturday, February 27th, 2027, at 3 o'clock in the afternoon.")
           (strong ,(assq-ref t 'wedding)) " at the wedding, "
           (strong ,(assq-ref t 'reception)) " at the reception. "
           ,(plural (assq-ref t 'replies) "reply" "replies")
-          ,(format #f ", ~a declining both." (assq-ref t 'declined)))
+          ,(format #f ", ~a not coming." (assq-ref t 'declined)))
        (p (a (@ (href "/guests.csv")) "Download as a spreadsheet (CSV)")
           " · Newest first. Removed replies don't count toward totals and "
           "aren't e-mailed.")
@@ -301,7 +328,7 @@ Saturday, February 27th, 2027, at 3 o'clock in the afternoon.")
                                ,(and (duplicate? e)
                                      '(span (@ (class "flag")) " same name as another reply")))
                            (td ,(yes-no (reply-wedding? r)))
-                           (td ,(yes-no (reply-reception? r)))
+                           (td ,(reception-answer r))
                            (td ,(reply-party r))
                            (td (@ (class "pre")) ,(reply-others r))
                            (td ,(reply-contact r))
@@ -352,7 +379,7 @@ Saturday, February 27th, 2027, at 3 o'clock in the afternoon.")
                       (let ((r (entry-reply e)))
                         (list (reply-name r)
                               (yes-no (reply-wedding? r))
-                              (yes-no (reply-reception? r))
+                              (reception-answer r)
                               (reply-party r)
                               (reply-others r)
                               (reply-contact r)

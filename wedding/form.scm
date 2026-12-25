@@ -14,7 +14,7 @@
             make-reply
             reply?
             reply-name reply-wedding? reply-reception? reply-party
-            reply-others reply-contact reply-note
+            reply-others reply-contact reply-note reply-ceremony-only?
 
             %max-party
             form->reply))
@@ -73,15 +73,17 @@
 ;;; The reply.
 
 (define-record-type <reply>
-  (make-reply name wedding? reception? party others contact note)
+  (make-reply name wedding? reception? party others contact note
+              ceremony-only?)
   reply?
   (name       reply-name)                ;string
   (wedding?   reply-wedding?)            ;boolean
   (reception? reply-reception?)          ;boolean
-  (party      reply-party)               ;0 when declining both
+  (party      reply-party)               ;0 when not coming at all
   (others     reply-others)              ;other guests' names
   (contact    reply-contact)             ;email or phone, optional
-  (note       reply-note))               ;message, optional
+  (note       reply-note)                ;message, optional
+  (ceremony-only? reply-ceremony-only?)) ;boolean: not asked to the reception
 
 (define %max-party 12)
 
@@ -91,11 +93,14 @@
         (else #f)))
 
 ;; FORM (an alist) -> (values reply '()) or (values #f errors), where
-;; ERRORS is an alist of field name -> message for the guest.
-(define (form->reply form)
+;; ERRORS is an alist of field name -> message for the guest.  A
+;; CEREMONY-ONLY? form has no reception question, and any answer to it is
+;; ignored.
+(define* (form->reply form #:key ceremony-only?)
   (let* ((name      (clean-text (form-ref form "name") #:max-length 120))
          (wedding   (yes/no (form-ref form "wedding")))
-         (reception (yes/no (form-ref form "reception")))
+         (reception (and (not ceremony-only?)
+                         (yes/no (form-ref form "reception"))))
          (party     (string->number (string-trim-both (form-ref form "party"))))
          (others    (clean-text (form-ref form "others")
                                 #:multi-line? #t #:max-length 600))
@@ -111,7 +116,7 @@
                  '("name" . "Please tell us your name."))
             (and (not wedding)
                  '("wedding" . "Please let us know about the wedding."))
-            (and (not reception)
+            (and (not reception) (not ceremony-only?)
                  '("reception" . "Please let us know about the reception."))
             (and coming?
                  (not (and (exact-integer? party)
@@ -124,6 +129,7 @@
                             (if coming? party 0)
                             (if coming? others "")
                             contact
-                            note)
+                            note
+                            ceremony-only?)
                 '())
         (values #f errors))))

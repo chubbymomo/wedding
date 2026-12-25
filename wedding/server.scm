@@ -3,6 +3,9 @@
 ;;;   GET  /                  invitation + RSVP form
 ;;;   POST /rsvp              save a reply, then 303 -> /thank-you
 ;;;   GET  /thank-you
+;;;   GET  /ceremony          the same three for guests who aren't asked to
+;;;   POST /ceremony/rsvp     the reception, which these never mention
+;;;   GET  /ceremony/thank-you
 ;;;   GET  /guests            the couple's list (login)
 ;;;   GET  /guests.csv
 ;;;   POST /guests/remove, /guests/restore
@@ -92,56 +95,73 @@
     (define (page . args)
       (apply html-response args))
 
-    (define* (invitation #:key (form '()) (errors '()) notice (code 200))
+    (define* (invitation #:key (form '()) (errors '()) notice (code 200)
+                         ceremony-only?)
       (page (invitation-page #:static static #:base-url base-url
                              #:token (let ((t (form-ref form "token")))
                                        (if (string-null? t) (new-token) t))
-                             #:form form #:errors errors #:notice notice)
+                             #:form form #:errors errors #:notice notice
+                             #:ceremony-only? ceremony-only?)
             #:code code))
 
-    (define (message code title text)
+    (define* (message code title text #:key ceremony-only?)
       (page (message-page #:static static #:base-url base-url
-                          #:title title #:text text)
+                          #:title title #:text text
+                          #:ceremony-only? ceremony-only?)
             #:code code))
 
-    (define (rsvp request body)
+    (define (thank-you request ceremony-only?)
+      (page (thank-you-page #:static static #:base-url base-url
+                            #:coming? (not (query-ref request "regrets"))
+                            #:ceremony-only? ceremony-only?)))
+
+    (define (rsvp request body ceremony-only?)
       (let ((form (parse-form-body body))
             (address (client-address request)))
         (cond
          ((not form)
           (message 400 "Something went wrong"
-                   "Your reply couldn't be read. Please go back and try again."))
+                   "Your reply couldn't be read. Please go back and try again."
+                   #:ceremony-only? ceremony-only?))
          ((not (string-null? (form-ref form "nickname")))
           ;; Show the form again rather than dropping the reply silently,
           ;; in case a browser auto-filled the hidden field.
           (invitation #:form (alist-delete "nickname" form)
+                      #:ceremony-only? ceremony-only?
                       #:notice "Please check your reply and send it again."
                       #:code 400))
          ((not (and (limiter-allow? per-address address)
                     (limiter-allow? overall 'all)))
           (message 429 "Please call us"
                    "We have received many replies at once. Please try again \
-later, or call (727) 503-6431."))
+later, or call (727) 503-6431."
+                   #:ceremony-only? ceremony-only?))
          (else
-          (let-values (((reply errors) (form->reply form)))
+          (let-values (((reply errors) (form->reply form
+                                                 #:ceremony-only? ceremony-only?)))
             (if (not reply)
-                (invitation #:form form #:errors errors #:code 400)
+                (invitation #:form form #:errors errors #:code 400
+                            #:ceremony-only? ceremony-only?)
                 (let ((token (form-ref form "token")))
                   (if (not (and (= 32 (string-length token))
                                 (string-every (char-set-union char-set:digit
                                                               (string->char-set "abcdef"))
                                               token)))
                       (invitation #:form (alist-delete "token" form)
+                                  #:ceremony-only? ceremony-only?
                                   #:notice "Please check your reply and send it again."
                                   #:code 400)
                       (let ((result (save-reply! db token reply)))
                         (limiter-count! per-address address)
                         (limiter-count! overall 'all)
                         (log "reply ~a" result)
-                        (redirect (if (or (reply-wedding? reply)
-                                          (reply-reception? reply))
-                                      "/thank-you"
-                                      "/thank-you?regrets=1")))))))))))
+                        (redirect
+                         (string-append
+                          (if ceremony-only? "/ceremony" "")
+                          (if (or (reply-wedding? reply)
+                                  (reply-reception? reply))
+                              "/thank-you"
+                              "/thank-you?regrets=1"))))))))))))
 
     (define (require-login request thunk)
       (let ((address (client-address request)))
@@ -176,17 +196,21 @@ later, or call (727) 503-6431."))
                   (redirect "/guests")))))))
 
     (lambda (request body)
-      (let ((method (request-method request))
-            (path (uri-path (request-uri request))))
+      (let* ((method (request-method request))
+             (path (uri-path (request-uri request)))
+             (ceremony-only? (string-prefix-ci? "/ceremony" path)))
         (catch #t
           (lambda ()
             (match (cons (if (eq? method 'HEAD) 'GET method) path)
               (('GET . "/") (invitation))
-              (('POST . "/rsvp") (rsvp request body))
+              (('POST . "/rsvp") (rsvp request body #f))
               (('GET . "/rsvp") (redirect "/#reply"))
-              (('GET . "/thank-you")
-               (page (thank-you-page #:static static #:base-url base-url
-                                     #:coming? (not (query-ref request "regrets")))))
+              (('GET . "/thank-you") (thank-you request #f))
+              (('GET . (or "/ceremony" "/ceremony/"))
+               (invitation #:ceremony-only? #t))
+              (('POST . "/ceremony/rsvp") (rsvp request body #t))
+              (('GET . "/ceremony/rsvp") (redirect "/ceremony#reply"))
+              (('GET . "/ceremony/thank-you") (thank-you request #t))
               (('GET . "/guests")
                (require-login request
                  (lambda ()
@@ -207,12 +231,14 @@ later, or call (727) 503-6431."))
                (if (store-ok? db)
                    (text-response 200 "ok\n")
                    (text-response 503 "database unavailable\n")))
-              (_ (message 404 "Not found" "There is nothing at this address."))))
+              (_ (message 404 "Not found" "There is nothing at this address."
+                          #:ceremony-only? ceremony-only?))))
           (lambda (key . args)
             ;; Never print ARGS: they can hold form contents.
             (log "error handling ~a ~a: ~a" method path key)
             (message 500 "Something went wrong"
-                     "Please try again, or call (727) 503-6431.")))))))
+                     "Please try again, or call (727) 503-6431."
+                     #:ceremony-only? ceremony-only?)))))))
 
 (define %options
   '((port (value #t))

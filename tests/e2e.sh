@@ -80,6 +80,16 @@ c=$(code -u "wedding:$PASSWORD" "$BASE/guests.csv")
 [ "$c" = 200 ] && header content-disposition | grep -q 'wedding-rsvps.csv' && head -c 3 "$tmp/body" | od -An -tx1 | grep -q 'ef bb bf' \
   && grep -q "\"'=1+2\"" "$tmp/body" && ok "CSV download (BOM, formula guard)" || fail "csv" "$c"
 
+# The ceremony-only invitation.
+c=$(code "$BASE/ceremony"); [ "$c" = 200 ] && ! grep -qi reception "$tmp/body" && ok "ceremony-only invitation never mentions the reception" || fail "ceremony page" "$c"
+c=$(code -X POST "$BASE/ceremony/rsvp" -d "token=$(token)" -d name=Cerys -d wedding=yes -d party=2)
+[ "$c" = 303 ] && [ "$(header location)" = /ceremony/thank-you ] && [ "$(rows "select reception, ceremony_only from reply where name='Cerys'")" = "0|1" ] \
+  && ok "ceremony-only reply saved" || fail "ceremony reply" "$c $(header location)"
+c=$(code "$BASE/ceremony/thank-you"); [ "$c" = 200 ] && ! grep -qi reception "$tmp/body" && ok "its thank-you page doesn't either" || fail "ceremony thank-you" "$c"
+c=$(code -X POST "$BASE/ceremony/rsvp" -d "token=$(token)" -d name= -d party=2)
+[ "$c" = 400 ] && ! grep -qi reception "$tmp/body" && grep -q 'action="/ceremony/rsvp#reply"' "$tmp/body" && ok "nor does its form with errors" || fail "ceremony validation" "$c"
+c=$(code -u "wedding:$PASSWORD" "$BASE/guests"); grep -q '<td>not invited</td>' "$tmp/body" && ok "guest list shows not invited" || fail "ceremony guest list" "$c"
+
 c=$(code "$BASE/no-such-page"); [ "$c" = 404 ] && ok "404 page" || fail "404" "$c"
 
 echo "$pass checks passed (rate limits: run tests/e2e-limits.sh separately)"
