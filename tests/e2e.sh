@@ -81,13 +81,13 @@ c=$(code -u "wedding:$PASSWORD" "$BASE/guests.csv")
   && grep -q "\"'=1+2\"" "$tmp/body" && ok "CSV download (BOM, formula guard)" || fail "csv" "$c"
 
 # The ceremony-only invitation.
-c=$(code "$BASE/ceremony"); [ "$c" = 200 ] && ! grep -qi reception "$tmp/body" && ok "ceremony-only invitation never mentions the reception" || fail "ceremony page" "$c"
+c=$(code "$BASE/ceremony"); [ "$c" = 200 ] && ! grep -q 'Reception to follow\|name="reception"' "$tmp/body" && grep -q 'for family and close friends' "$tmp/body" && ok "ceremony-only invitation explains the reception, doesn't invite to it" || fail "ceremony page" "$c"
 c=$(code -X POST "$BASE/ceremony/rsvp" -d "token=$(token)" -d name=Cerys -d wedding=yes -d party=2)
 [ "$c" = 303 ] && [ "$(header location)" = /ceremony/thank-you ] && [ "$(rows "select reception, ceremony_only from reply where name='Cerys'")" = "0|1" ] \
   && ok "ceremony-only reply saved" || fail "ceremony reply" "$c $(header location)"
-c=$(code "$BASE/ceremony/thank-you"); [ "$c" = 200 ] && ! grep -qi reception "$tmp/body" && ok "its thank-you page doesn't either" || fail "ceremony thank-you" "$c"
+c=$(code "$BASE/ceremony/thank-you"); [ "$c" = 200 ] && ! grep -qi reception "$tmp/body" && ok "its thank-you page doesn't mention the reception" || fail "ceremony thank-you" "$c"
 c=$(code -X POST "$BASE/ceremony/rsvp" -d "token=$(token)" -d name= -d party=2)
-[ "$c" = 400 ] && ! grep -qi reception "$tmp/body" && grep -q 'action="/ceremony/rsvp#reply"' "$tmp/body" && ok "nor does its form with errors" || fail "ceremony validation" "$c"
+[ "$c" = 400 ] && ! grep -q 'name="reception"' "$tmp/body" && grep -q 'action="/ceremony/rsvp#reply"' "$tmp/body" && ok "its form with errors doesn't ask about the reception" || fail "ceremony validation" "$c"
 c=$(code -u "wedding:$PASSWORD" "$BASE/guests"); grep -q '<td>not invited</td>' "$tmp/body" && ok "guest list shows not invited" || fail "ceremony guest list" "$c"
 
 c=$(code "$BASE/no-such-page"); [ "$c" = 404 ] && ok "404 page" || fail "404" "$c"

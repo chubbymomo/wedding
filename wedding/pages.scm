@@ -4,8 +4,9 @@
 ;;; card itself is set all in lowercase).
 ;;;
 ;;; There are two invitations: the full one at / and, for guests asked to
-;;; the wedding but not the reception, one under /ceremony.  Pages made
-;;; with CEREMONY-ONLY? never mention the reception or link to /.
+;;; the wedding but not the reception, one under /ceremony.  It says who
+;;; the reception is for and doesn't ask about it.  Pages made with
+;;; CEREMONY-ONLY? never link to /.
 
 (define-module (wedding pages)
   #:use-module (ice-9 format)
@@ -228,7 +229,9 @@ Saturday, February 27th, 2027, at 3 o'clock in the afternoon.")
        (h2 (@ (id "reply-heading") (class "visually-hidden")) "Reply")
        (p (@ (class "kindly"))
           ,(if ceremony-only?
-               "Kindly RSVP for the wedding."
+               "Kindly RSVP for the wedding. Our reception will be a small \
+gathering for family and close friends, so we hope to celebrate with you at \
+the church."
                "Kindly RSVP for both the wedding and the reception. \
 If you will not be attending the reception, please indicate this \
 in your response. (The reception will be at a separate venue.)"))

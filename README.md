@@ -31,9 +31,10 @@ first-run steps and the setup tool.
 ## Behaviour worth knowing
 
 - There are two invitations. `/` asks guests to the wedding and the
-  reception. `/ceremony` is for guests asked to the wedding only: none of its
-  pages mention the reception or link to `/`, and the guest list and emails
-  show those guests' reception answer as "not invited".
+  reception. `/ceremony` is for guests asked to the wedding only: it says
+  the reception is for family and close friends, doesn't ask about it, and
+  none of its pages link to `/`.  The guest list and emails show those
+  guests' reception answer as "not invited".
 - Anyone with the link can reply. Each form has a random token, so sending the
   same form twice, or going Back and changing an answer, edits that reply
   instead of adding another.

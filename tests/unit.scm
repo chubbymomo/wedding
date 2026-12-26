@@ -92,17 +92,24 @@
 
 ;;; Pages
 
-(define* (mentions-reception? document)
-  (string-contains-ci (html->string document) "reception"))
+(define (invites-to-reception? document)
+  (string-match "Reception to follow|name=\"reception\"|RSVP for both"
+                (html->string document)))
 
 (test-assert "the full invitation has the reception"
-  (mentions-reception? (invitation-page #:static "x" #:base-url "https://h"
-                                        #:token "t")))
+  (invites-to-reception? (invitation-page #:static "x" #:base-url "https://h"
+                                          #:token "t")))
+
+(test-assert "ceremony only: says who the reception is for"
+  (string-contains (html->string
+                    (invitation-page #:static "x" #:base-url "https://h"
+                                     #:token "t" #:ceremony-only? #t))
+                   "small gathering for family and close friends"))
 
 (for-each
  (lambda (name document)
-   (test-assert (string-append "ceremony only: no reception on the " name)
-     (not (mentions-reception? document)))
+   (test-assert (string-append "ceremony only: no reception invite on the " name)
+     (not (invites-to-reception? document)))
    (test-assert (string-append "ceremony only: no way to / from the " name)
      (not (string-match "(href|action)=\"/(#|rsvp|\")" (html->string document)))))
  '("invitation" "form with errors" "thank-you page" "regrets page" "error page")

@@ -4,7 +4,7 @@
 ;;;   POST /rsvp              save a reply, then 303 -> /thank-you
 ;;;   GET  /thank-you
 ;;;   GET  /ceremony          the same three for guests who aren't asked to
-;;;   POST /ceremony/rsvp     the reception, which these never mention
+;;;   POST /ceremony/rsvp     the reception
 ;;;   GET  /ceremony/thank-you
 ;;;   GET  /guests            the couple's list (login)
 ;;;   GET  /guests.csv
